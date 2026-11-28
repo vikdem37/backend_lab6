@@ -1,0 +1,33 @@
+{
+  "name": "backend_lab6",
+  "version": "1.0.0",
+  "description": "link shortener",
+  "main": "main.js",
+  "type": "module",
+  "scripts": {
+    "start": "node main.js",
+    "lint:api": "npx @redocly/cli lint openapi.yaml"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vikdem37/backend_lab6.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/vikdem37/backend_lab6/issues"
+  },
+  "homepage": "https://github.com/vikdem37/backend_lab6#readme",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "pg-promise": "^12.9.0",
+    "swagger-ui-express": "^5.0.1",
+    "yaml": "^2.9.1"
+  }
+}
