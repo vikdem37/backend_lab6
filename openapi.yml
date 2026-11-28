@@ -1,0 +1,390 @@
+openapi: 3.1.0
+
+info:
+  title: URL Shortener API
+  version: 1.0.0
+  description: |
+    link shortener
+
+    - Коротке посилання має вигляд `http://localhost:8080/{code}` і перенаправляє на оригінальну адресу.
+    - Посиланнями керують через ресурс `/api/v1/links`.
+    - Кожна помилка повертається в одному форматі: `{"error": "повідомлення"}`.
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: http://localhost:8080
+    description: Локальний запуск через docker compose up
+
+security: []
+
+tags:
+  - name: Links
+    description: Створення, перегляд, зміна і видалення коротких посилань
+  - name: Redirect
+    description: Перехід за коротким посиланням
+  - name: Health
+    description: Стан сервера і бази даних
+
+paths:
+  /api/v1/links:
+    post:
+      tags: [Links]
+      operationId: createLink
+      summary: Створити коротке посилання
+      description: |
+        Код генерує сервер (6 символів A-Z, a-z, 0-9), або клієнт пропонує власний `alias`.
+        Повторне скорочення тієї самої адреси щоразу створює нове посилання з окремим лічильником.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLinkRequest'
+            examples:
+              generated:
+                summary: Код генерує сервер
+                value:
+                  url: https://expressjs.com/en/5x/api.html
+              alias:
+                summary: Власний alias
+                value:
+                  url: https://github.com/vikdem37
+                  alias: my-github
+      responses:
+        '201':
+          description: Посилання створено
+          headers:
+            Location:
+              description: Адреса створеного ресурсу в API
+              schema:
+                type: string
+                examples: [/api/v1/links/aB3xK9]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/AliasTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+    get:
+      tags: [Links]
+      operationId: listLinks
+      summary: Отримати перелік усіх посилань
+      description: Усі посилання, від найновішого до найстарішого.
+      responses:
+        '200':
+          description: Перелік посилань (може бути порожнім)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Link'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/v1/links/{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+
+    get:
+      tags: [Links]
+      operationId: getLink
+      summary: Отримати інформацію про посилання
+      responses:
+        '200':
+          description: Посилання
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+    patch:
+      tags: [Links]
+      operationId: updateLink
+      summary: Змінити оригінальну адресу
+      description: |
+        Часткова зміна: передається лише поле `url`. Код, лічильник і дата створення не змінюються;
+        `updatedAt` отримує поточний час.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLinkRequest'
+            example:
+              url: https://expressjs.com/en/guide/routing.html
+      responses:
+        '200':
+          description: Посилання змінено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+    delete:
+      tags: [Links]
+      operationId: deleteLink
+      summary: Видалити коротке посилання
+      responses:
+        '204':
+          description: Посилання видалено, тіла відповіді немає
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+
+    get:
+      tags: [Redirect]
+      operationId: followLink
+      summary: Перейти за коротким посиланням
+      description: |
+        Перенаправляє на оригінальну адресу і збільшує лічильник переходів на 1.
+        Код 302 і заголовок `Cache-Control: no-store` не дають браузеру запам'ятати перенаправлення,
+        тому кожен перехід доходить до сервера і підраховується.
+
+        Swagger UI не показує саму відповідь 302: браузер одразу переходить за `Location`.
+        Перевіряйте цю операцію командою curl.
+      responses:
+        '302':
+          $ref: '#/components/responses/Redirect'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+    head:
+      tags: [Redirect]
+      operationId: checkLink
+      summary: Перевірити коротке посилання без переходу
+      description: |
+        Те саме перенаправлення 302, що й у GET, але без тіла і **без** збільшення лічильника:
+        HEAD надсилають `curl -I` і боти попереднього перегляду посилань, а не люди.
+      responses:
+        '302':
+          $ref: '#/components/responses/Redirect'
+        '404':
+          description: Посилання з таким кодом немає (без тіла відповіді)
+        '503':
+          description: База даних недоступна (без тіла відповіді)
+        default:
+          description: Непередбачена помилка сервера (без тіла відповіді)
+
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Перевірити стан сервера і бази даних
+      responses:
+        '200':
+          description: Сервер працює, база даних доступна
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+components:
+  parameters:
+    Code:
+      name: code
+      in: path
+      required: true
+      description: Короткий код (згенерований або alias). Регістр літер має значення.
+      schema:
+        $ref: '#/components/schemas/Code'
+      example: aB3xK9
+
+  schemas:
+    Code:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{3,32}$'
+      description: Згенерований код (6 символів A-Z, a-z, 0-9) або alias (3–32 символи A-Z, a-z, 0-9, - і _).
+      examples: [aB3xK9, my-github]
+
+    TargetUrl:
+      type: string
+      format: uri
+      maxLength: 2048
+      description: Абсолютна адреса зі схемою http або https, що не веде на сам сервіс скорочення.
+      examples: [https://expressjs.com/en/5x/api.html]
+
+    CreateLinkRequest:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url:
+          $ref: '#/components/schemas/TargetUrl'
+        alias:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{3,32}$'
+          description: Власний код. Слова api, docs і health зарезервовані (без огляду на регістр).
+          examples: [my-github]
+
+    UpdateLinkRequest:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url:
+          $ref: '#/components/schemas/TargetUrl'
+
+    Link:
+      type: object
+      required: [code, shortUrl, url, clicks, createdAt, updatedAt]
+      properties:
+        code:
+          $ref: '#/components/schemas/Code'
+        shortUrl:
+          type: string
+          format: uri
+          description: Повна коротка адреса для переходу
+          examples: [http://localhost:8080/aB3xK9]
+        url:
+          type: string
+          format: uri
+          description: Оригінальна адреса
+          examples: [https://expressjs.com/en/5x/api.html]
+        clicks:
+          type: integer
+          minimum: 0
+          description: Кількість переходів (лише GET-запити на коротку адресу)
+          examples: [3]
+        createdAt:
+          type: string
+          format: date-time
+          examples: ['2026-11-26T10:15:00.000Z']
+        updatedAt:
+          type: string
+          format: date-time
+          description: Час останньої зміни оригінальної адреси
+          examples: ['2026-11-26T10:15:00.000Z']
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Зрозуміле повідомлення українською
+          examples: ['Посилання з кодом aB3xK9 не знайдено']
+
+  responses:
+    Redirect:
+      description: Перенаправлення на оригінальну адресу
+      headers:
+        Location:
+          description: Оригінальна адреса
+          schema:
+            type: string
+            format: uri
+        Cache-Control:
+          description: Заборона кешувати перенаправлення
+          schema:
+            type: string
+            const: no-store
+
+    BadRequest:
+      description: |
+        Некоректний запит: тіло порожнє, не є коректним JSON, не є JSON-об'єктом або більше за 10 КБ;
+        немає поля url; url не є адресою http/https, довший за 2048 символів або веде на сам сервіс;
+        alias має неприпустимий формат або зарезервований; передано поле, яке задає лише сервер.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Поле url має бути адресою http або https
+
+    NotFound:
+      description: Посилання з таким кодом немає
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Посилання з кодом aB3xK9 не знайдено
+
+    AliasTaken:
+      description: Запропонований alias уже зайнятий іншим посиланням
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Alias my-github уже зайнятий
+
+    UnsupportedMediaType:
+      description: Тіло запиту надіслано без заголовка Content-Type application/json
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Тіло запиту має бути JSON (Content-Type application/json)
+
+    ServiceUnavailable:
+      description: База даних тимчасово недоступна
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: База даних недоступна, спробуйте пізніше
+
+    UnexpectedError:
+      description: Непередбачена помилка сервера (500)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Внутрішня помилка сервера
