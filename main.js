@@ -11,7 +11,7 @@ import YAML from 'yaml';
 const REQUIRED_ENV = ['PORT', 'PUBLIC_BASE_URL', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'];
 const missing = REQUIRED_ENV.filter((name) => !process.env[name]);
 if (missing.length > 0) {
-  console.error(`Не задано змінні оточення: ${missing.join(', ')} (див. .env.sample)`);
+  console.error(`Не задано змінні оточення: ${missing.join(', ')} (див. .env.example)`);
   process.exit(1);
 }
 
@@ -233,16 +233,16 @@ app.route('/:code')
       ? await db.oneOrNone('SELECT url FROM links WHERE code = $1', [req.params.code])
       : null;
     if (!row) throw notFound(req.params.code);
-    // res.status(302).location(row.url).set('Cache-Control', 'no-store').end();
-    res.redirect(row.url);
+    res.status(302).location(row.url).set('Cache-Control', 'no-store').end();
+    // res.redirect(row.url);
   })
   .get(async (req, res) => {
     const row = CODE_PATTERN.test(req.params.code)
       ? await db.oneOrNone('UPDATE links SET clicks = clicks + 1 WHERE code = $1 RETURNING url', [req.params.code])
       : null;
     if (!row) throw notFound(req.params.code);
-    // res.status(302).location(row.url).set('Cache-Control', 'no-store').end();
-    res.redirect(row.url);
+    res.status(302).location(row.url).set('Cache-Control', 'no-store').end();
+    // res.redirect(row.url);
   })
   .all((req, res) => {
     res.set('Allow', 'GET, HEAD').status(405).json({ error: `Метод ${req.method} не підтримується` });
@@ -280,10 +280,9 @@ try {
     console.log(`Підключено до бази: ${version}`);
   } catch (err) {
     console.error(`База даних поки недоступна: ${err.message}`);
-  }
+}
   
-  app.listen(PORT, () => {
-    console.log(`Сервер працює: ${BASE_URL}`);
-    console.log(`Документація: ${BASE_URL}/docs`);
-  });
-  
+app.listen(PORT, () => {
+console.log(`Сервер працює: ${BASE_URL}`);
+console.log(`Документація: ${BASE_URL}/docs`);
+});

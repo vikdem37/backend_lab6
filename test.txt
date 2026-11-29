@@ -1,0 +1,204 @@
+# Note, entries 7, 11, 12, 18: Git Bash was used, because Swagger uses application/json, and because browser follows 302.
+# Note, entries 22-29: Executed after "docker compose stop db" and then "docker compose start db".
+
+# 1. createLink — 201, код генерує сервер
+curl -X 'POST' \
+  'http://localhost:8080/api/v1/links' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://expressjs.com/en/5x/api.html"
+}'
+
+# 2. createLink — 201, власний alias my-github
+curl -X 'POST' \
+  'http://localhost:8080/api/v1/links' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://github.com/vikdem37",
+  "alias": "my-github"
+}'
+
+# 3. createLink — 409, alias my-github уже зайнятий
+curl -X 'POST' \
+  'http://localhost:8080/api/v1/links' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://github.com/vikdem37",
+  "alias": "my-github"
+}'
+
+# 4. createLink — 400, url не є адресою http/https
+curl -X 'POST' \
+  'http://localhost:8080/api/v1/links' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "javascript:alert(1)"
+}'
+
+# 5. createLink — 400, поле clicks задає лише сервер
+curl -X 'POST' \
+  'http://localhost:8080/api/v1/links' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://example.org",
+  "clicks": 1000
+}'
+
+# 6. createLink — 400, alias docs зарезервовано
+curl -X 'POST' \
+  'http://localhost:8080/api/v1/links' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://example.org",
+  "alias": "docs"
+}'
+
+# 7. createLink — 415 (команда Swagger UI з рядка 1, Content-Type змінено вручну на text/plain, додано -i; виконано в Git Bash)
+curl -i -X 'POST' \
+  'http://localhost:8080/api/v1/links' \
+  -H 'accept: */*' \
+  -H 'Content-Type: text/plain' \
+  -d '{
+  "url": "https://expressjs.com/en/5x/api.html"
+}'
+
+# 8. listLinks — 200, від найновішого
+curl -X 'GET' \
+  'http://localhost:8080/api/v1/links' \
+  -H 'accept: */*'
+
+# 9. getLink — 200, my-github (clicks = 0)
+curl -X 'GET' \
+  'http://localhost:8080/api/v1/links/my-github' \
+  -H 'accept: */*'
+
+# 10. getLink — 404, nope42
+curl -X 'GET' \
+  'http://localhost:8080/api/v1/links/nope42' \
+  -H 'accept: */*'
+
+# 11. followLink — 302, Location, Cache-Control: no-store; лічильник +1 (Swagger UI не показує 302, бо браузер іде за Location; виконано в Git Bash)
+curl -i http://localhost:8080/my-github
+
+# 12. checkLink — 302 без тіла, лічильник не змінюється (HEAD; виконано в Git Bash)
+curl -I http://localhost:8080/my-github
+
+# 12b. getLink — 200, my-github після рядків 11–12: clicks = 1 (зарахував лише GET, не HEAD)
+curl -X 'GET' \
+  'http://localhost:8080/api/v1/links/my-github' \
+  -H 'accept: */*'
+
+# 13. followLink — 404, nope42
+curl -X 'GET' \
+  'http://localhost:8080/nope42' \
+  -H 'accept: */*'
+
+# 14. checkLink — 404 без тіла, nope42 (HEAD)
+curl -X 'HEAD' \
+  'http://localhost:8080/nope42' \
+  -H 'accept: */*'
+
+# 15. updateLink — 200, my-github: нова url, новий updatedAt
+curl -X 'PATCH' \
+  'http://localhost:8080/api/v1/links/my-github' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://expressjs.com/en/guide/routing.html"
+}'
+
+# 16. updateLink — 400, поле code задає лише сервер
+curl -X 'PATCH' \
+  'http://localhost:8080/api/v1/links/my-github' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "code": "x"
+}'
+
+# 17. updateLink — 404, nope42
+curl -X 'PATCH' \
+  'http://localhost:8080/api/v1/links/nope42' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://expressjs.com/en/guide/routing.html"
+}'
+
+# 18. updateLink — 415 (команда Swagger UI з рядка 15, Content-Type змінено вручну на text/plain, додано -i; виконано в Git Bash)
+curl -i -X 'PATCH' \
+  'http://localhost:8080/api/v1/links/my-github' \
+  -H 'accept: */*' \
+  -H 'Content-Type: text/plain' \
+  -d '{
+  "url": "https://expressjs.com/en/guide/routing.html"
+}'
+
+# 19. getHealth — 200 {"status":"ok"}
+curl -X 'GET' \
+  'http://localhost:8080/health' \
+  -H 'accept: */*'
+
+# 20. deleteLink — 204, my-github
+curl -X 'DELETE' \
+  'http://localhost:8080/api/v1/links/my-github' \
+  -H 'accept: */*'
+
+# 21. deleteLink — 404, my-github повторно
+curl -X 'DELETE' \
+  'http://localhost:8080/api/v1/links/my-github' \
+  -H 'accept: */*'
+
+# 22. createLink — 503, база зупинена (docker compose stop db)
+curl -X 'POST' \
+  'http://localhost:8080/api/v1/links' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://expressjs.com/en/5x/api.html"
+}'
+
+# 23. listLinks — 503, база зупинена
+curl -X 'GET' \
+  'http://localhost:8080/api/v1/links' \
+  -H 'accept: */*'
+
+# 24. getLink — 503, база зупинена
+curl -X 'GET' \
+  'http://localhost:8080/api/v1/links/niko' \
+  -H 'accept: */*'
+
+# 25. updateLink — 503, база зупинена
+curl -X 'PATCH' \
+  'http://localhost:8080/api/v1/links/niko' \
+  -H 'accept: */*' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://expressjs.com/en/guide/routing.html"
+}'
+
+# 26. deleteLink — 503, база зупинена
+curl -X 'DELETE' \
+  'http://localhost:8080/api/v1/links/niko' \
+  -H 'accept: */*'
+
+# 27. followLink — 503, база зупинена
+curl -X 'GET' \
+  'http://localhost:8080/niko' \
+  -H 'accept: */*'
+
+# 28. checkLink — 503 без тіла, база зупинена (HEAD)
+curl -X 'HEAD' \
+  'http://localhost:8080/niko' \
+  -H 'accept: */*'
+
+# 29. getHealth — 503, база зупинена
+curl -X 'GET' \
+  'http://localhost:8080/health' \
+  -H 'accept: */*'
