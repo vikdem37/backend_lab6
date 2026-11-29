@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node main.js",
-    "lint:api": "npx @redocly/cli lint openapi.yaml"
+    "lint:api": "npx @redocly/cli lint openapi.yml"
   },
   "engines": {
     "node": ">=22.12"

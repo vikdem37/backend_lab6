@@ -1,6 +1,9 @@
 import 'dotenv/config';
+import { readFileSync } from 'node:fs';
 import express from 'express';
 import pgPromise from 'pg-promise';
+import swaggerUi from 'swagger-ui-express';
+import YAML from 'yaml';
 
 // config
 
@@ -48,6 +51,10 @@ function isDatabaseDown(err) {
 
 const app = express();
 
+const spec = YAML.parse(readFileSync(new URL('./openapi.yml', import.meta.url), 'utf8'));
+
+app.use(express.json({ limit: '10kb' }));
+
 app.get('/health', async (req, res) => {
     try {
       await db.one('SELECT 1');
@@ -56,6 +63,8 @@ app.get('/health', async (req, res) => {
     }
     res.json({ status: 'ok' });
   });  
+
+app.use('/docs', swaggerUi.serve, swaggerUi.setup(spec));
 
 // main error handle
 
@@ -92,5 +101,6 @@ try {
   
   app.listen(PORT, () => {
     console.log(`Сервер працює: ${BASE_URL}`);
+    console.log(`Документація: ${BASE_URL}/docs`);
   });
   
