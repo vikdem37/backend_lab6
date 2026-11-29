@@ -19,7 +19,7 @@ const PORT = Number(process.env.PORT);
 const BASE_URL = process.env.PUBLIC_BASE_URL.replace(/\/+$/, '');
 const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const CODE_LENGTH = 6;
-const CODE_PATTERN = /^[A-Za-z0-9_-]{6}$/;
+const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
 const RESERVED = ['api', 'docs', 'health'];
 const MAX_URL_LENGTH = 2048;
 
@@ -209,6 +209,29 @@ links.route('/:code')
   });
 
 app.use('/api/v1/links', links);
+
+// the whole point of the server
+app.route('/:code')
+  .head(async (req, res) => {
+    const row = CODE_PATTERN.test(req.params.code)
+      ? await db.oneOrNone('SELECT url FROM links WHERE code = $1', [req.params.code])
+      : null;
+    if (!row) throw notFound(req.params.code);
+    // res.status(302).location(row.url).set('Cache-Control', 'no-store').end();
+    res.redirect(row.url);
+  })
+  .get(async (req, res) => {
+    const row = CODE_PATTERN.test(req.params.code)
+      ? await db.oneOrNone('UPDATE links SET clicks = clicks + 1 WHERE code = $1 RETURNING url', [req.params.code])
+      : null;
+    if (!row) throw notFound(req.params.code);
+    // res.status(302).location(row.url).set('Cache-Control', 'no-store').end();
+    res.redirect(row.url);
+  })
+  .all((req, res) => {
+    res.set('Allow', 'GET, HEAD').status(405).json({ error: `Метод ${req.method} не підтримується` });
+  });
+
 
 // main error handle
 
