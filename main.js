@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import express from 'express';
 import pgPromise from 'pg-promise';
@@ -16,6 +17,11 @@ if (missing.length > 0) {
 
 const PORT = Number(process.env.PORT);
 const BASE_URL = process.env.PUBLIC_BASE_URL.replace(/\/+$/, '');
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+const CODE_LENGTH = 6;
+const CODE_PATTERN = /^[A-Za-z0-9_-]{6}$/;
+const RESERVED = ['api', 'docs', 'health'];
+const MAX_URL_LENGTH = 2048;
 
 // db
 
@@ -26,7 +32,7 @@ const db = pgp({
   database: process.env.DB_NAME,
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
-  connectionTimeoutMillis: 3000, // недоступна база → помилка за 3 с, а не очікування без кінця
+  connectionTimeoutMillis: 3000,
 });
 
 // httperror error handle
@@ -47,6 +53,91 @@ function isDatabaseDown(err) {
   return DB_DOWN_CODES.includes(err.code) || /timeout|terminated/i.test(err.message);
 }
 
+// input validation
+function isReserved(code) {
+    return RESERVED.includes(code.toLowerCase());
+  }
+  
+function checkBody(req, allowedFields) {
+if (req.is('application/json') === false) {
+    throw new HttpError(415, 'Тіло запиту має бути JSON (Content-Type application/json)');
+}
+const body = req.body;
+if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw new HttpError(400, "Тіло запиту має бути JSON-об'єктом");
+}
+for (const field of Object.keys(body)) {
+    if (!allowedFields.includes(field)) {
+    throw new HttpError(400, `Поле ${field} не можна передавати: дозволено лише ${allowedFields.join(', ')}`);
+    }
+}
+return body;
+}
+
+function checkTargetUrl(value) {
+if (value === undefined) {
+    throw new HttpError(400, "Поле url обов'язкове");
+}
+if (typeof value !== 'string' || value.length > MAX_URL_LENGTH) {
+    throw new HttpError(400, `Поле url має бути рядком до ${MAX_URL_LENGTH} символів`);
+}
+let parsed;
+try {
+    parsed = new URL(value);
+} catch {
+    throw new HttpError(400, 'Поле url не є коректною адресою');
+}
+if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new HttpError(400, 'Поле url має бути адресою http або https');
+}
+if (parsed.origin === new URL(BASE_URL).origin) {
+    throw new HttpError(400, 'Поле url не може вести на сам сервіс скорочення');
+}
+return parsed.href;
+}
+
+function checkAlias(value) {
+if (typeof value !== 'string' || !CODE_PATTERN.test(value)) {
+    throw new HttpError(400, 'Alias має містити 3–32 символи: латинські літери, цифри, - або _');
+}
+if (isReserved(value)) {
+    throw new HttpError(400, `Alias ${value} зарезервовано`);
+}
+return value;
+}
+
+// links
+
+function generateCode() {
+let code = '';
+for (let i = 0; i < CODE_LENGTH; i++) {
+    code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+}
+return code;
+}
+
+// link obj
+function toLink(row) {
+return {
+    code: row.code,
+    shortUrl: `${BASE_URL}/${row.code}`,
+    url: row.url,
+    clicks: row.clicks,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+};
+}
+
+function notFound(code) {
+return new HttpError(404, `Посилання з кодом ${code} не знайдено`);
+}
+
+const UNIQUE_VIOLATION = '23505';
+
+async function insertLink(code, url) {
+return db.one('INSERT INTO links (code, url) VALUES ($1, $2) RETURNING *', [code, url]);
+}
+
 // app
 
 const app = express();
@@ -65,6 +156,59 @@ app.get('/health', async (req, res) => {
   });  
 
 app.use('/docs', swaggerUi.serve, swaggerUi.setup(spec));
+
+const links = express.Router();
+
+links.route('/')
+  .post(async (req, res) => {
+    const body = checkBody(req, ['url', 'alias']);
+    const url = checkTargetUrl(body.url);
+
+    let row;
+    if (body.alias !== undefined) {
+      const alias = checkAlias(body.alias);
+      try {
+        row = await insertLink(alias, url);
+      } catch (err) {
+        if (err.code === UNIQUE_VIOLATION) throw new HttpError(409, `Alias ${alias} уже зайнятий`);
+        throw err;
+      }
+    } else {
+      // there are 56.8 billion possible combinations (unless I calculated wrong)
+      // the odds of one collision is impossibly unlikely
+      // but never zero.
+      for (let attempt = 1; !row; attempt++) {
+        const code = generateCode();
+        if (isReserved(code)) continue;
+        try {
+          row = await insertLink(code, url);
+        } catch (err) {
+          if (err.code !== UNIQUE_VIOLATION || attempt >= 5) throw err;
+        }
+      }
+    }
+
+    res.status(201).location(`/api/v1/links/${row.code}`).json(toLink(row));
+  })
+  .get(async (req, res) => {
+    const rows = await db.any('SELECT * FROM links ORDER BY created_at DESC, code');
+    res.json(rows.map(toLink));
+  })
+  .all((req, res) => {
+    res.set('Allow', 'GET, HEAD, POST').status(405).json({ error: `Метод ${req.method} не підтримується` });
+  });
+
+links.route('/:code')
+  .get(async (req, res) => {
+    const row = await db.oneOrNone('SELECT * FROM links WHERE code = $1', [req.params.code]);
+    if (!row) throw notFound(req.params.code);
+    res.json(toLink(row));
+  })
+  .all((req, res) => {
+    res.set('Allow', 'GET, HEAD').status(405).json({ error: `Метод ${req.method} не підтримується` });
+  });
+
+app.use('/api/v1/links', links);
 
 // main error handle
 
