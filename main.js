@@ -204,9 +204,25 @@ links.route('/:code')
     if (!row) throw notFound(req.params.code);
     res.json(toLink(row));
   })
+  .patch(async (req, res) => {
+    const body = checkBody(req, ['url']);
+    const url = checkTargetUrl(body.url);
+    const row = await db.oneOrNone(
+      'UPDATE links SET url = $2, updated_at = now() WHERE code = $1 RETURNING *',
+      [req.params.code, url],
+    );
+    if (!row) throw notFound(req.params.code);
+    res.json(toLink(row));
+  })
+  .delete(async (req, res) => {
+    const result = await db.result('DELETE FROM links WHERE code = $1', [req.params.code]);
+    if (result.rowCount === 0) throw notFound(req.params.code);
+    res.status(204).end();
+  })
   .all((req, res) => {
-    res.set('Allow', 'GET, HEAD').status(405).json({ error: `Метод ${req.method} не підтримується` });
+    res.set('Allow', 'GET, HEAD, PATCH, DELETE').status(405).json({ error: `Метод ${req.method} не підтримується` });
   });
+
 
 app.use('/api/v1/links', links);
 
